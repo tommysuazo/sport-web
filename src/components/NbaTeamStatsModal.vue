@@ -90,7 +90,7 @@
 import { computed, ref, watch } from 'vue';
 import axios from 'axios';
 
-import { buildNbaApiUrl } from '../utils/nbaApi';
+import { buildLeagueApiUrl, normalizeBasketballLeague } from '../utils/nbaApi';
 
 const props = defineProps({
   visible: {
@@ -113,18 +113,23 @@ const props = defineProps({
     type: Array,
     default: () => [],
   },
+  league: {
+    type: String,
+    default: 'nba',
+  },
 });
 
 const emit = defineEmits(['close']);
-
-const TEAM_GAMES_URL = (teamId) => buildNbaApiUrl(`games?team=${encodeURIComponent(teamId)}`);
 
 const rawGames = ref([]);
 const loading = ref(false);
 const error = ref('');
 const lastLoadedTeam = ref(null);
 
+const normalizedLeague = computed(() => normalizeBasketballLeague(props.league));
 const normalizedTeamId = computed(() => normalizeId(props.teamId));
+const TEAM_GAMES_URL = (teamId) =>
+  buildLeagueApiUrl(normalizedLeague.value, `games?team=${encodeURIComponent(teamId)}`);
 
 const teamDisplayName = computed(() => {
   if (props.teamName) return props.teamName;
@@ -194,6 +199,17 @@ watch(
     } else {
       rawGames.value = [];
       lastLoadedTeam.value = null;
+    }
+  }
+);
+
+watch(
+  () => props.league,
+  () => {
+    rawGames.value = [];
+    lastLoadedTeam.value = null;
+    if (props.visible) {
+      fetchTeamGames(true);
     }
   }
 );

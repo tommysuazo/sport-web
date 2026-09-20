@@ -1,12 +1,23 @@
 <script setup>
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import axios from 'axios';
 import { useRoute } from 'vue-router';
 
 import NbaTeamStatsModal from '../components/NbaTeamStatsModal.vue';
 import NbaPlayerStatsModal from '../components/NbaPlayerStatsModal.vue';
 import PickList from '../components/PickList.vue';
-import { buildNbaApiUrl } from '../utils/nbaApi';
+import { buildLeagueApiUrl, normalizeBasketballLeague } from '../utils/nbaApi';
+
+const props = defineProps({
+  league: {
+    type: String,
+    default: 'nba',
+  },
+  leagueLabel: {
+    type: String,
+    default: 'NBA',
+  },
+});
 
 const matchups = ref([]);
 const loading = ref(false);
@@ -34,17 +45,21 @@ const teamModalState = ref({
   markets: [],
 });
 
-const MATCHUPS_URL = buildNbaApiUrl('markets/matchups');
-const MARKETS_URL = buildNbaApiUrl('markets');
-const TEAM_AVERAGES_URL = buildNbaApiUrl('teams/stats/averages');
-const TEAM_PERFORMANCE_URL = buildNbaApiUrl('teams/stats/recent-performance');
-const LINEUPS_URL = buildNbaApiUrl('games/lineups');
-
 const route = useRoute();
+const normalizedLeague = computed(() => normalizeBasketballLeague(props.league));
+const displayLeagueLabel = computed(() => props.leagueLabel || normalizedLeague.value.toUpperCase());
+const pageTitle = computed(() => `${displayLeagueLabel.value} Matchups & Markets`);
+const pageSubtitle = computed(
+  () => `Líneas de equipos y jugadores para los enfrentamientos ${displayLeagueLabel.value}.`
+);
+
+function buildApiUrl(path) {
+  return buildLeagueApiUrl(normalizedLeague.value, path);
+}
 
 watch(
-  () => route.query?.date ?? null,
-  (newDateParam) => {
+  () => [route.query?.date ?? null, normalizedLeague.value],
+  ([newDateParam]) => {
     void loadMatchups(newDateParam);
   },
   { immediate: true }
@@ -91,10 +106,10 @@ async function loadMatchups(dateParam = null) {
       averagesResponse,
       performanceResponse,
     ] = await Promise.all([
-      axios.get(MATCHUPS_URL, dateConfig),
-      axios.get(MARKETS_URL, dateConfig),
-      axios.get(TEAM_AVERAGES_URL),
-      axios.get(TEAM_PERFORMANCE_URL),
+      axios.get(buildApiUrl('markets/matchups'), dateConfig),
+      axios.get(buildApiUrl('markets'), dateConfig),
+      axios.get(buildApiUrl('teams/stats/averages')),
+      axios.get(buildApiUrl('teams/stats/recent-performance')),
     ]);
 
     const rawMatchups = toArray(matchupsResponse.data ?? matchupsResponse);
@@ -104,7 +119,7 @@ async function loadMatchups(dateParam = null) {
     let lineupGames = null;
     if (shouldIncludeLineups) {
       try {
-        const lineupsResponse = await axios.get(LINEUPS_URL);
+        const lineupsResponse = await axios.get(buildApiUrl('games/lineups'));
         lineupGames = extractLineupGames(lineupsResponse.data ?? lineupsResponse);
       } catch (lineupsError) {
         console.warn('Lineups request failed, falling back to default player rendering', lineupsError);
@@ -120,9 +135,9 @@ async function loadMatchups(dateParam = null) {
       enrichMatchup(rawMatchup, marketsMap, averagesMap, performanceMap, lineupsMap)
     );
   } catch (error) {
-    console.error('Unable to load NBA data', error);
+    console.error(`Unable to load ${displayLeagueLabel.value} data`, error);
     matchups.value = [];
-    errorMessage.value = 'No se pudo cargar la información de la NBA. Intenta nuevamente más tarde.';
+    errorMessage.value = `No se pudo cargar la información de la ${displayLeagueLabel.value}. Intenta nuevamente más tarde.`;
   } finally {
     loading.value = false;
     isLoaded.value = true;
@@ -1377,8 +1392,8 @@ function closePlayerModal() {
 <template>
   <div class="nba-view">
     <header class="page-header">
-      <h1 class="page-title">NBA Matchups &amp; Markets</h1>
-      <p class="page-subtitle">Líneas de equipos y jugadores para los enfrentamientos del día.</p>
+      <h1 class="page-title">{{ pageTitle }}</h1>
+      <p class="page-subtitle">{{ pageSubtitle }}</p>
     </header>
 
     <div v-if="loading" class="status-message status-message--loading">Cargando datos...</div>
@@ -1628,6 +1643,7 @@ function closePlayerModal() {
         :market="playerModalState.market"
         :initial-stats="playerModalState.initialStats"
         :opponent-defense="playerModalState.opponentDefense"
+        :league="normalizedLeague"
         @close="closePlayerModal"
       />
     </transition>
@@ -1639,6 +1655,7 @@ function closePlayerModal() {
         :team-id="teamModalState.teamId"
         :team-name="teamModalState.teamName"
         :markets="teamModalState.markets"
+        :league="normalizedLeague"
         @close="closeTeamModal"
       />
     </transition>

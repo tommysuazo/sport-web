@@ -179,6 +179,8 @@
 import { computed, ref, watch, onBeforeUnmount } from 'vue';
 import axios from 'axios';
 
+import { buildLeaguePlayerStatsUrl, normalizeBasketballLeague } from '../utils/nbaApi';
+
 const STAT_TYPES = ['points', 'rebounds', 'assists', 'pra', 'pt3'];
 
 const STAT_LABELS = {
@@ -230,11 +232,13 @@ const props = defineProps({
     type: Array,
     default: () => [],
   },
+  league: {
+    type: String,
+    default: 'nba',
+  },
 });
 
 const emit = defineEmits(['close']);
-
-const DEFAULT_STATS_BASE = import.meta.env?.VITE_NBA_PLAYER_STATS_URL ?? 'http://localhost/nba/players';
 
 const playerStats = ref([]);
 const loading = ref(false);
@@ -247,6 +251,7 @@ const TOOLTIP_OFFSET = 16;
 const TOOLTIP_WIDTH = 320;
 const TOOLTIP_HEIGHT = 300;
 
+const normalizedLeague = computed(() => normalizeBasketballLeague(props.league));
 const normalizedPlayerId = computed(() => normalizeId(props.playerId));
 
 const playerSubtitle = computed(() => {
@@ -339,8 +344,7 @@ const tooltipStyle = computed(() => ({
 }));
 
 const PLAYER_STATS_URL = (playerId) => {
-  const normalizedBase = (DEFAULT_STATS_BASE || '').replace(/\/$/, '');
-  return `${normalizedBase}/${encodeURIComponent(playerId)}/stats`;
+  return buildLeaguePlayerStatsUrl(normalizedLeague.value, playerId);
 };
 
 watch(
@@ -365,6 +369,19 @@ watch(
       loading.value = false;
       error.value = '';
       resetTooltipState();
+    }
+  }
+);
+
+watch(
+  () => props.league,
+  () => {
+    playerStats.value = [];
+    loading.value = false;
+    error.value = '';
+    resetTooltipState();
+    if (props.visible) {
+      loadPlayerStats(true);
     }
   }
 );
@@ -395,7 +412,7 @@ async function loadPlayerStats(force = false) {
     const { data } = await axios.get(PLAYER_STATS_URL(playerId));
     playerStats.value = toArray(data?.stats ?? data);
   } catch (err) {
-    console.warn('Unable to load NBA player stats', playerId, err);
+    console.warn(`Unable to load ${normalizedLeague.value.toUpperCase()} player stats`, playerId, err);
     playerStats.value = toArray(props.initialStats);
     error.value = 'No se pudieron cargar las estadísticas del jugador.';
   } finally {
