@@ -1,6 +1,6 @@
 <template>
   <div class="modal-backdrop" @click.self="close">
-    <div class="modal-content player-modal">
+    <div class="modal-content player-modal" :class="{ 'nba-player-modal': isNba }">
       <header class="player-modal-header">
         <div class="player-modal-heading">
           <h3 class="player-modal-title">{{ playerName }}</h3>
@@ -71,7 +71,7 @@
           >
             vs {{ opponentCode || normalizedOpponentId }}
           </button>
-          <details v-if="normalizedTeamId" class="teammate-filter">
+          <details v-if="normalizedTeamId" ref="teammateFilter" class="teammate-filter">
             <summary class="stats-filter-button" :class="{ 'is-active': without }">
               Sin compañeros{{ selectedTeammateIds.length ? ` (${selectedTeammateIds.length})` : '' }}
             </summary>
@@ -278,6 +278,7 @@ const playerStats = ref([]);
 const loading = ref(false);
 const error = ref('');
 const againstOpponent = ref(false);
+const teammateFilter = ref(null);
 const selectedTeammateIds = ref([]);
 const roster = ref([]);
 const loadingTeammates = ref(false);
@@ -389,6 +390,18 @@ const tooltipStyle = computed(() => ({
   top: `${tooltipPosition.value.y}px`,
   left: `${tooltipPosition.value.x}px`,
 }));
+
+watch(teammateFilter, (filter, _, onCleanup) => {
+  if (!filter) return;
+
+  const { ownerDocument } = filter;
+  function closeOnOutsideClick(event) {
+    if (filter.open && !filter.contains(event.target)) filter.open = false;
+  }
+
+  ownerDocument.addEventListener('click', closeOnOutsideClick, true);
+  onCleanup(() => ownerDocument.removeEventListener('click', closeOnOutsideClick, true));
+});
 
 watch(
   [() => props.visible, normalizedLeague, normalizedPlayerId, normalizedTeamId, normalizedOpponentId],
@@ -1023,21 +1036,31 @@ function formatCode(value) {
 }
 
 .stats-filter-controls {
-  display: flex;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 180px);
   justify-content: center;
-  align-items: flex-start;
-  flex-wrap: wrap;
   gap: 8px;
 }
 
 .stats-filter-button {
-  padding: 7px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
   border: 1px solid #475569;
   border-radius: 8px;
   background: #111b31;
   color: #e2e8f0;
+  font-family: inherit;
   font-size: 13px;
   font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
   cursor: pointer;
 }
 
@@ -1048,18 +1071,42 @@ function formatCode(value) {
   color: #7dd3fc;
 }
 
-.teammate-filter summary {
-  width: max-content;
+.teammate-filter {
+  position: relative;
+}
+
+.teammate-filter summary::-webkit-details-marker {
+  display: none;
+}
+
+.teammate-filter summary::after {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 0 1px 1px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+
+.teammate-filter[open] summary::after {
+  transform: translateY(1px) rotate(225deg);
 }
 
 .teammate-filter-options {
-  max-height: 220px;
+  position: absolute;
+  z-index: 1;
+  top: calc(100% + 6px);
+  right: 0;
+  box-sizing: border-box;
+  width: 220px;
+  max-width: 75vw;
+  max-height: min(220px, 35vh);
   overflow-y: auto;
-  margin-top: 6px;
   padding: 6px 10px;
   border: 1px solid #475569;
   border-radius: 8px;
   background: #111b31;
+  box-shadow: 0 8px 20px rgba(2, 6, 23, 0.55);
 }
 
 .teammate-filter-option {
@@ -1077,11 +1124,18 @@ function formatCode(value) {
 }
 
 .modal-stats-table-wrapper {
+  --game-cell-line-height: 18px;
+  --game-cell-padding-block: 10px;
   display: flex;
   flex-direction: column;
   gap: 12px;
   border-top: 1px solid rgba(148, 163, 184, 0.1);
   padding-top: 12px;
+}
+
+.nba-player-modal .games-table-wrapper {
+  /* Header and 16 game rows, including the collapsed table borders. */
+  min-height: calc(17 * (var(--game-cell-line-height) + 2 * var(--game-cell-padding-block)) + 16px);
 }
 
 .modal-stats-table,
@@ -1093,6 +1147,7 @@ function formatCode(value) {
 
 .games-table {
   min-width: 720px;
+  line-height: var(--game-cell-line-height);
   background: rgba(15, 23, 42, 0.55);
   border: 1px solid rgba(56, 189, 248, 0.12);
   border-radius: 12px;
@@ -1109,7 +1164,7 @@ function formatCode(value) {
 .modal-stats-table td,
 .games-table th,
 .games-table td {
-  padding: 10px 12px;
+  padding: var(--game-cell-padding-block) 12px;
   text-align: center;
   text-transform: uppercase;
   letter-spacing: 0.04em;
