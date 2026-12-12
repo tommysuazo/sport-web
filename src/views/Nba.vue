@@ -31,6 +31,7 @@ const playerModalState = ref({
   playerId: null,
   teamId: null,
   teamCode: '',
+  opponentId: null,
   opponentCode: '',
   playerName: '',
   playerPosition: '',
@@ -202,6 +203,7 @@ function buildTeam(teamPayload = {}, marketEntry, averagesMap, performanceMap, o
     markets: buildTeamMarkets(teamId, marketEntry),
     offenseRanks: buildRankList(teamId, OFFENSE_RANK_DEFS, averagesMap, 'ofensive'),
     opponentDefenseRanks: buildRankList(opponentId, DEFENSE_RANK_DEFS, averagesMap, 'defensive'),
+    opponentId,
     opponentCode: resolveTeamCode(opponentPayload),
     playerSections: sections,
     playerSectionsLayout: layout,
@@ -1364,6 +1366,7 @@ function openPlayerModal(teamContext, playerRow) {
     playerId,
     teamId,
     teamCode,
+    opponentId: teamContext?.opponentId ?? null,
     opponentCode,
     playerName: playerRow.fullName ?? playerRow.name ?? `Jugador ${playerId}`,
     playerPosition: playerRow.position ?? '',
@@ -1379,6 +1382,7 @@ function closePlayerModal() {
     playerId: null,
     teamId: null,
     teamCode: '',
+    opponentId: null,
     opponentCode: '',
     playerName: '',
     playerPosition: '',
@@ -1637,6 +1641,7 @@ function closePlayerModal() {
         :player-id="playerModalState.playerId"
         :team-id="playerModalState.teamId"
         :team-code="playerModalState.teamCode"
+        :opponent-id="playerModalState.opponentId"
         :opponent-code="playerModalState.opponentCode"
         :player-name="playerModalState.playerName"
         :player-position="playerModalState.playerPosition"

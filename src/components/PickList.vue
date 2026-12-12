@@ -14,6 +14,10 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  sourceLabel: {
+    type: String,
+    default: '',
+  },
 });
 
 const emit = defineEmits(['toggle', 'close', 'select', 'remove']);
@@ -72,6 +76,7 @@ onBeforeUnmount(() => {
       @click="handleToggle"
     >
       <span class="pick-list__toggle-label">Picks</span>
+      <span v-if="props.sourceLabel" class="pick-list__toggle-source">{{ props.sourceLabel }}</span>
       <span v-if="props.count" class="pick-list__badge">{{ props.count }}</span>
     </button>
 
@@ -87,6 +92,7 @@ onBeforeUnmount(() => {
       <aside v-if="props.open" class="pick-list__panel">
         <header class="pick-list__panel-header">
           <span class="pick-list__panel-title">Mis picks</span>
+          <span v-if="props.sourceLabel" class="pick-list__panel-source">{{ props.sourceLabel }}</span>
           <span class="pick-list__panel-count">{{ props.count }}</span>
           <button type="button" class="pick-list__close" @click="handleClose">×</button>
         </header>
@@ -102,6 +108,9 @@ onBeforeUnmount(() => {
             <span v-if="item.playerName" class="pick-list__player">{{ item.playerName }}</span>
             <span class="pick-list__market">{{ item.marketLabel }}</span>
             <span :class="['pick-list__value', item.valueClass]">{{ item.value }}</span>
+            <span v-if="item.betCode" class="pick-list__bet-code">
+              Código {{ item.betCode }}
+            </span>
             <span
               v-if="item.lastFiveText"
               :class="['pick-list__last-five', item.lastFiveClass]"
@@ -140,6 +149,7 @@ onBeforeUnmount(() => {
   letter-spacing: 0.08em;
   text-transform: uppercase;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   cursor: pointer;
@@ -224,6 +234,14 @@ onBeforeUnmount(() => {
   z-index: 65;
 }
 
+.pick-list__toggle-source {
+  margin-top: 2px;
+  color: #bae6fd;
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  pointer-events: none;
+}
+
 .pick-list__panel-enter-active,
 .pick-list__panel-leave-active {
   transition: transform 0.25s ease, opacity 0.2s ease;
@@ -254,6 +272,17 @@ onBeforeUnmount(() => {
   font-size: 14px;
   font-weight: 600;
   color: #94a3b8;
+}
+
+.pick-list__panel-source {
+  padding: 3px 7px;
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  border-radius: 999px;
+  color: #bae6fd;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 
 .pick-list__close {
@@ -322,6 +351,13 @@ onBeforeUnmount(() => {
 
 .pick-list__value--player {
   color: #f1f5f9;
+}
+
+.pick-list__bet-code {
+  flex-basis: 100%;
+  width: fit-content;
+  color: #fde047;
+  font: 700 11px/1.3 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 .pick-list__last-five {

@@ -2,7 +2,7 @@ export const NBA_API_BASE_URL = import.meta.env?.VITE_NBA_API_BASE_URL ?? 'http:
 export const WNBA_API_BASE_URL = import.meta.env?.VITE_WNBA_API_BASE_URL ?? 'http://localhost/api/wnba';
 
 export const NBA_PLAYER_STATS_BASE_URL =
-  import.meta.env?.VITE_NBA_PLAYER_STATS_URL ?? 'http://localhost/nba/players';
+  import.meta.env?.VITE_NBA_PLAYER_STATS_URL ?? `${NBA_API_BASE_URL.replace(/\/$/, '')}/players`;
 export const WNBA_PLAYER_STATS_BASE_URL =
   import.meta.env?.VITE_WNBA_PLAYER_STATS_URL ?? 'http://localhost/wnba/players';
 

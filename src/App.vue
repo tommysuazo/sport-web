@@ -8,6 +8,7 @@ import HelloWorld from './components/HelloWorld.vue'
     <div class="bar-inner">
       <nav class="app-nav">
         <RouterLink class="nav-link" to="/nba">NBA</RouterLink>
+        <RouterLink class="nav-link" to="/nba2">NBA2</RouterLink>
         <RouterLink class="nav-link" to="/wnba">WNBA</RouterLink>
         <RouterLink class="nav-link" to="/nhl">NHL</RouterLink>
         <RouterLink class="nav-link" to="/nfl">NFL</RouterLink>

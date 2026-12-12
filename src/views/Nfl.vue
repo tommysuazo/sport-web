@@ -3,8 +3,14 @@ import { ref, onMounted, onUnmounted, computed } from 'vue';
 import axios from 'axios';
 
 import TeamStatsModal from '../components/TeamStatsModal.vue';
+import TeamRecordSummary from '../components/TeamRecordSummary.vue';
 import PickList from '../components/PickList.vue';
 import { buildNflApiUrl } from '../utils/nflApi';
+import {
+  buildTeamPerformanceMap,
+  buildTeamRecordInfo,
+  extractTeamPerformance,
+} from '../utils/teamPerformance';
 
 const matchups = ref([]);
 const isLoaded = ref(false);
@@ -14,6 +20,7 @@ const errorMessage = ref('');
 const rawMatchupsData = ref([]);
 const marketsByGameMap = ref(new Map());
 const teamAverageMapRef = ref(new Map());
+const teamPerformanceMapRef = ref(new Map());
 const playerInfoMapRef = ref(new Map());
 const playerStatsCache = ref(new Map());
 const pickList = ref([]);
@@ -39,6 +46,7 @@ const teamModalMarkets = ref([]);
 const MATCHUPS_URL = buildNflApiUrl('markets/matchups');
 const MARKETS_URL = buildNflApiUrl('markets');
 const TEAM_AVERAGES_URL = buildNflApiUrl('teams/stats/averages');
+const TEAM_PERFORMANCE_URL = buildNflApiUrl('teams/stats/recent-performance');
 const PLAYER_STATS_URL = (playerId) => buildNflApiUrl(`players/${playerId}/stats`);
 
 const PLAYER_SECTIONS_CONFIG = [
@@ -684,13 +692,23 @@ function handlePickEntrySelect(entry) {
   }
 }
 
-function buildEnrichedTeam(rawTeam, marketEntry, averagesMap, playerInfoMap, playerStatsMap, opponentTeam) {
+function buildEnrichedTeam(
+  rawTeam,
+  marketEntry,
+  averagesMap,
+  performanceMap,
+  playerInfoMap,
+  playerStatsMap,
+  opponentTeam
+) {
   const teamId = normalizeId(rawTeam?.id ?? rawTeam?.team_id ?? rawTeam?.teamId);
   const opponentId = normalizeId(opponentTeam?.id ?? opponentTeam?.team_id ?? opponentTeam?.teamId);
+  const performance = performanceMap.get(teamId) ?? null;
   return {
     ...rawTeam,
     id: teamId,
     display_name: formatTeamName(rawTeam),
+    recordInfo: buildTeamRecordInfo(rawTeam, performance),
     markets: buildTeamMarkets(teamId, marketEntry),
     offenseRanks: buildRankList(teamId, OFFENSE_RANK_DEFS, averagesMap, 'ofensive'),
     opponentDefenseRanks: buildRankList(opponentId, DEFENSE_RANK_DEFS, averagesMap, 'defensive'),
@@ -700,7 +718,7 @@ function buildEnrichedTeam(rawTeam, marketEntry, averagesMap, playerInfoMap, pla
   };
 }
 
-function enrichMatchups(rawMatchups, marketsByGame, averagesMap, playerInfoMap, playerStatsMap) {
+function enrichMatchups(rawMatchups, marketsByGame, averagesMap, performanceMap, playerInfoMap, playerStatsMap) {
   return rawMatchups.map((rawMatchup) => {
     const matchupKey = getMatchupKey(rawMatchup) ?? normalizeId(rawMatchup.matchup_id);
     const marketEntry = marketsByGame.get(matchupKey) ?? marketsByGame.get(normalizeId(rawMatchup.market_id)) ?? null;
@@ -711,6 +729,7 @@ function enrichMatchups(rawMatchups, marketsByGame, averagesMap, playerInfoMap, 
       rawMatchup.home_team ?? {},
       marketEntry,
       averagesMap,
+      performanceMap,
       playerInfoMap,
       playerStatsMap,
       rawMatchup.away_team ?? {}
@@ -719,6 +738,7 @@ function enrichMatchups(rawMatchups, marketsByGame, averagesMap, playerInfoMap, 
       rawMatchup.away_team ?? {},
       marketEntry,
       averagesMap,
+      performanceMap,
       playerInfoMap,
       playerStatsMap,
       rawMatchup.home_team ?? {}
@@ -739,6 +759,7 @@ function rebuildMatchups() {
     rawMatchupsData.value,
     marketsByGameMap.value,
     teamAverageMapRef.value,
+    teamPerformanceMapRef.value,
     playerInfoMapRef.value,
     playerStatsCache.value
   );
@@ -757,6 +778,10 @@ async function loadMatchups() {
     const averagesResponse = await axios.get(TEAM_AVERAGES_URL);
     const teamAverageEntries = extractTeamAverages(averagesResponse.data ?? averagesResponse);
     const teamAverageMap = buildTeamAverageMap(teamAverageEntries);
+
+    const performanceResponse = await axios.get(TEAM_PERFORMANCE_URL);
+    const teamPerformanceEntries = extractTeamPerformance(performanceResponse.data ?? performanceResponse);
+    const teamPerformanceMap = buildTeamPerformanceMap(teamPerformanceEntries);
 
     const playerInfoMap = new Map();
 
@@ -794,6 +819,7 @@ async function loadMatchups() {
     rawMatchupsData.value = rawMatchups;
     marketsByGameMap.value = marketsByGame;
     teamAverageMapRef.value = teamAverageMap;
+    teamPerformanceMapRef.value = teamPerformanceMap;
     playerInfoMapRef.value = playerInfoMap;
     playerStatsCache.value = new Map();
 
@@ -993,7 +1019,7 @@ onUnmounted(() => {
           <div class="team-panels">
             <section class="team-panel">
               <h3 class="team-name">{{ formatTeamName(matchup.away_team) }}</h3>
-              <p v-if="matchup.away_team?.record" class="team-meta">Record: {{ matchup.away_team.record }}</p>
+              <TeamRecordSummary :columns="matchup.away_team?.recordInfo?.columns" />
 
               <div class="team-section">
                 <h4>Mercados</h4>
@@ -1140,7 +1166,7 @@ onUnmounted(() => {
 
             <section class="team-panel">
               <h3 class="team-name">{{ formatTeamName(matchup.home_team) }}</h3>
-              <p v-if="matchup.home_team?.record" class="team-meta">Record: {{ matchup.home_team.record }}</p>
+              <TeamRecordSummary :columns="matchup.home_team?.recordInfo?.columns" />
 
               <div class="team-section">
                 <h4>Mercados</h4>

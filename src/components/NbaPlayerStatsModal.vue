@@ -61,9 +61,37 @@
 
         <h4 class="modal-section-title">{{ sectionTitle }}</h4>
 
+        <div v-if="isNba && (normalizedOpponentId || normalizedTeamId)" class="stats-filter-controls">
+          <button
+            v-if="normalizedOpponentId"
+            type="button"
+            class="stats-filter-button"
+            :aria-pressed="againstOpponent"
+            @click="againstOpponent = !againstOpponent"
+          >
+            vs {{ opponentCode || normalizedOpponentId }}
+          </button>
+          <details v-if="normalizedTeamId" class="teammate-filter">
+            <summary class="stats-filter-button" :class="{ 'is-active': without }">
+              Sin compañeros{{ selectedTeammateIds.length ? ` (${selectedTeammateIds.length})` : '' }}
+            </summary>
+            <div class="teammate-filter-options">
+              <p v-if="loadingTeammates" class="modal-placeholder" role="status">Cargando compañeros...</p>
+              <p v-else-if="teammatesError" class="modal-placeholder" role="status">{{ teammatesError }}</p>
+              <template v-else-if="teammates.length">
+                <label v-for="teammate in teammates" :key="teammate.id" class="teammate-filter-option">
+                  <input v-model="selectedTeammateIds" type="checkbox" :value="teammate.id" />
+                  {{ teammate.name }}
+                </label>
+              </template>
+              <p v-else class="modal-placeholder">Sin compañeros disponibles.</p>
+            </div>
+          </details>
+        </div>
+
         <div class="modal-stats-table-wrapper games-table-wrapper">
-          <div v-if="loading" class="modal-state">Cargando estadísticas...</div>
-          <div v-else-if="error" class="modal-state error">{{ error }}</div>
+          <div v-if="loading" class="modal-state" role="status">Cargando estadísticas...</div>
+          <div v-else-if="error" class="modal-state error" role="status">{{ error }}</div>
           <template v-else>
             <table v-if="performanceRows.length" class="modal-stats-table games-table">
               <thead>
@@ -104,7 +132,9 @@
                 </tr>
               </tbody>
             </table>
-            <p v-else class="modal-placeholder">Sin registros de juegos.</p>
+            <p v-else class="modal-placeholder" role="status">
+              {{ against || without ? 'Sin partidos para los filtros seleccionados.' : 'Sin registros de juegos.' }}
+            </p>
           </template>
         </div>
       </section>
@@ -176,10 +206,10 @@
 
 
 <script setup>
-import { computed, ref, watch, onBeforeUnmount } from 'vue';
+import { computed, ref, watch } from 'vue';
 import axios from 'axios';
 
-import { buildLeaguePlayerStatsUrl, normalizeBasketballLeague } from '../utils/nbaApi';
+import { buildLeaguePlayerStatsUrl, buildNbaApiUrl, normalizeBasketballLeague } from '../utils/nbaApi';
 
 const STAT_TYPES = ['points', 'rebounds', 'assists', 'pra', 'pt3'];
 
@@ -207,6 +237,10 @@ const props = defineProps({
   teamCode: {
     type: String,
     default: '',
+  },
+  opponentId: {
+    type: [Number, String],
+    default: null,
   },
   opponentCode: {
     type: String,
@@ -243,6 +277,11 @@ const emit = defineEmits(['close']);
 const playerStats = ref([]);
 const loading = ref(false);
 const error = ref('');
+const againstOpponent = ref(false);
+const selectedTeammateIds = ref([]);
+const roster = ref([]);
+const loadingTeammates = ref(false);
+const teammatesError = ref('');
 const activeTooltipRow = ref(null);
 const tooltipVisible = ref(false);
 const tooltipPosition = ref({ x: 0, y: 0 });
@@ -252,7 +291,15 @@ const TOOLTIP_WIDTH = 320;
 const TOOLTIP_HEIGHT = 300;
 
 const normalizedLeague = computed(() => normalizeBasketballLeague(props.league));
+const isNba = computed(() => normalizedLeague.value === 'nba');
 const normalizedPlayerId = computed(() => normalizeId(props.playerId));
+const normalizedTeamId = computed(() => normalizeId(props.teamId));
+const normalizedOpponentId = computed(() => normalizeId(props.opponentId));
+const against = computed(() => (isNba.value && againstOpponent.value ? normalizedOpponentId.value : null));
+const without = computed(() => (isNba.value ? selectedTeammateIds.value.join(',') : ''));
+const teammates = computed(() =>
+  roster.value.filter((player) => normalizeId(player.id) !== normalizedPlayerId.value)
+);
 
 const playerSubtitle = computed(() => {
   const tokens = [];
@@ -322,7 +369,7 @@ const marketRow = computed(() => {
 const sectionTitle = computed(() => 'Last 16 games');
 
 const resolvedStats = computed(() => {
-  if (playerStats.value.length) return playerStats.value;
+  if (against.value || without.value || playerStats.value.length) return playerStats.value;
   return toArray(props.initialStats);
 });
 
@@ -343,47 +390,47 @@ const tooltipStyle = computed(() => ({
   left: `${tooltipPosition.value.x}px`,
 }));
 
-const PLAYER_STATS_URL = (playerId) => {
-  return buildLeaguePlayerStatsUrl(normalizedLeague.value, playerId);
-};
+watch(
+  [() => props.visible, normalizedLeague, normalizedPlayerId, normalizedTeamId, normalizedOpponentId],
+  () => {
+    againstOpponent.value = false;
+    selectedTeammateIds.value = [];
+  }
+);
 
 watch(
-  () => props.visible,
-  (isVisible) => {
-    if (isVisible) {
-      loadPlayerStats(true);
-    } else {
-      resetTooltipState();
-    }
+  [() => props.visible, normalizedLeague, normalizedPlayerId, against, without],
+  ([visible, league, playerId, opponentId, teammateIds], _, onCleanup) => {
+    resetTooltipState();
+    playerStats.value = [];
+    error.value = '';
+    loading.value = Boolean(visible && playerId);
+    if (!loading.value) return;
+
+    const params = {};
+    if (opponentId) params.against = opponentId;
+    if (teammateIds) params.without = teammateIds;
+
+    const controller = new AbortController();
+    onCleanup(() => controller.abort());
+    void loadPlayerStats(league, playerId, params, controller.signal);
   },
   { immediate: true }
 );
 
 watch(
-  () => props.playerId,
-  () => {
-    if (props.visible) {
-      loadPlayerStats(true);
-    } else {
-      playerStats.value = [];
-      loading.value = false;
-      error.value = '';
-      resetTooltipState();
-    }
-  }
-);
+  [() => props.visible, isNba, normalizedTeamId],
+  ([visible, canFilter, teamId], _, onCleanup) => {
+    roster.value = [];
+    teammatesError.value = '';
+    loadingTeammates.value = Boolean(visible && canFilter && teamId);
+    if (!loadingTeammates.value) return;
 
-watch(
-  () => props.league,
-  () => {
-    playerStats.value = [];
-    loading.value = false;
-    error.value = '';
-    resetTooltipState();
-    if (props.visible) {
-      loadPlayerStats(true);
-    }
-  }
+    const controller = new AbortController();
+    onCleanup(() => controller.abort());
+    void loadTeammates(teamId, controller.signal);
+  },
+  { immediate: true }
 );
 
 watch(
@@ -398,25 +445,29 @@ watch(
   }
 );
 
-onBeforeUnmount(() => {
-  resetTooltipState();
-});
-
-async function loadPlayerStats(force = false) {
-  const playerId = normalizedPlayerId.value;
-  if (!playerId) return;
-  if (!force && playerStats.value.length) return;
-  loading.value = true;
-  error.value = '';
+async function loadPlayerStats(league, playerId, params, signal) {
   try {
-    const { data } = await axios.get(PLAYER_STATS_URL(playerId));
-    playerStats.value = toArray(data?.stats ?? data);
+    const { data } = await axios.get(buildLeaguePlayerStatsUrl(league, playerId), { params, signal });
+    if (!signal.aborted) playerStats.value = toArray(data?.stats ?? data);
   } catch (err) {
-    console.warn(`Unable to load ${normalizedLeague.value.toUpperCase()} player stats`, playerId, err);
-    playerStats.value = toArray(props.initialStats);
+    if (signal.aborted) return;
+    console.warn(`Unable to load ${league.toUpperCase()} player stats`, playerId, err);
     error.value = 'No se pudieron cargar las estadísticas del jugador.';
   } finally {
-    loading.value = false;
+    if (!signal.aborted) loading.value = false;
+  }
+}
+
+async function loadTeammates(teamId, signal) {
+  try {
+    const { data } = await axios.get(buildNbaApiUrl(`teams/${encodeURIComponent(teamId)}`), { signal });
+    if (!signal.aborted) roster.value = toArray(data?.data?.players ?? data?.players);
+  } catch (err) {
+    if (signal.aborted) return;
+    console.warn('Unable to load NBA teammates', teamId, err);
+    teammatesError.value = 'No se pudieron cargar los compañeros.';
+  } finally {
+    if (!signal.aborted) loadingTeammates.value = false;
   }
 }
 
@@ -969,6 +1020,60 @@ function formatCode(value) {
   color: #38bdf8;
   text-align: center;
   font-weight: bold;
+}
+
+.stats-filter-controls {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.stats-filter-button {
+  padding: 7px 12px;
+  border: 1px solid #475569;
+  border-radius: 8px;
+  background: #111b31;
+  color: #e2e8f0;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.stats-filter-button:hover,
+.stats-filter-button[aria-pressed='true'],
+.stats-filter-button.is-active {
+  border-color: #38bdf8;
+  color: #7dd3fc;
+}
+
+.teammate-filter summary {
+  width: max-content;
+}
+
+.teammate-filter-options {
+  max-height: 220px;
+  overflow-y: auto;
+  margin-top: 6px;
+  padding: 6px 10px;
+  border: 1px solid #475569;
+  border-radius: 8px;
+  background: #111b31;
+}
+
+.teammate-filter-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 0;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.teammate-filter-option input {
+  margin: 0;
+  accent-color: #38bdf8;
 }
 
 .modal-stats-table-wrapper {
